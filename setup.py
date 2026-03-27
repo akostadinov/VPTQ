@@ -27,21 +27,25 @@ def get_version():
 
 
 def get_cuda_bare_metal_version(cuda_dir):
-    raw_output = subprocess.check_output(
-        [cuda_dir + "/bin/nvcc", "-V"], universal_newlines=True
-    )
-    output = raw_output.split()
-    release_idx = output.index("release") + 1
-    bare_metal_version = parse(output[release_idx].split(",")[0])
-
-    return raw_output, bare_metal_version
+    if cuda_dir is None:
+        return None, None
+    try:
+        raw_output = subprocess.check_output(
+            [cuda_dir + "/bin/nvcc", "-V"], universal_newlines=True
+        )
+        output = raw_output.split()
+        release_idx = output.index("release") + 1
+        bare_metal_version = parse(output[release_idx].split(",")[0])
+        return raw_output, bare_metal_version
+    except (subprocess.CalledProcessError, FileNotFoundError, ValueError):
+        return None, None
 
 
 def nvcc_threads():
     _, bare_metal_version = get_cuda_bare_metal_version(CUDA_HOME)
-    if bare_metal_version >= Version("11.2"):
-        nvcc_threads = os.getenv("NVCC_THREADS") or (os.cpu_count() // 2)
-        return nvcc_threads
+    if bare_metal_version is not None and bare_metal_version >= Version("11.2"):
+        return os.getenv("NVCC_THREADS") or (os.cpu_count() // 2)
+    return None
 
 
 class CMakeExtension(Extension):
@@ -120,8 +124,10 @@ class CMakeBuildExt(build_ext):
                     if arch_list
                     else ""
                 ),
-                "-DNVCC_THREADS={}".format(nvcc_threads()),
             ]
+            nvcc_threads_val = nvcc_threads()
+            if nvcc_threads_val is not None:
+                cmake_args.append("-DNVCC_THREADS={}".format(nvcc_threads_val))
 
             # Adding CMake arguments set as environment variable
             if "CMAKE_ARGS" in os.environ:
